@@ -39,6 +39,10 @@ function loadCkeditor5(): Promise<any> {
   return import(/* webpackIgnore: true */ `${assetsBase()}/ckeditor5-bundle.js`);
 }
 
+function loadCkeditor5Translations(lan: string): Promise<any> {
+  return import(/* webpackIgnore: true */ `${assetsBase()}/translations/${lan}.js`);
+}
+
 let cssLoaded = false;
 function loadCkeditor5Css() {
   if (cssLoaded) {
@@ -130,6 +134,8 @@ export class HtmlEditorComponent implements AfterViewInit {
 
   private editor: any;
 
+  private translations: any;
+
   private getTextPartLanguages(): { title: string; languageCode: string }[] {
     const langList: { title: string; languageCode: string }[] = [
       { title: 'العربية', languageCode: 'ar' },
@@ -148,24 +154,11 @@ export class HtmlEditorComponent implements AfterViewInit {
     });
   }
 
-  // LEGACY
-  public getLegacyLoadTranslation() {
-    return new Promise((resolve) => {
-      (window as any).ljs.load(
-        `/${(window as any).TAIGA_VERSION}/ckeditor-translations/${
-          this.lan
-        }.js`,
-        resolve
-      );
-    });
-  }
-
   public ngAfterViewInit() {
     if (this.lan !== DEFAULT_CKEDITOR_LAN) {
-      // import(`taiga-html-editor/packages/ckeditor5-build-classic/build/translations/${this.lan}.js`)
-      // LEGACY
-      this.getLegacyLoadTranslation()
-        .then(() => {
+      loadCkeditor5Translations(this.lan)
+        .then((mod: any) => {
+          this.translations = mod.default;
           this.initEditor();
         })
         .catch(() => {
@@ -233,9 +226,11 @@ export class HtmlEditorComponent implements AfterViewInit {
       },
       placeholder: this.placeholder,
       language: {
+        ui: this.lan,
         content: this.lan,
         textPartLanguage: this.getTextPartLanguages(),
       },
+      translations: this.translations ? [this.translations] : undefined,
       codeBlock: {
         languages: [...languages],
       },

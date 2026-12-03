@@ -39,4 +39,16 @@ for (const css of ['ckeditor5.css', 'ckeditor5-content.css']) {
   );
 }
 
-console.log('bundle-ckeditor5: wrote ckeditor5-bundle.js and CSS to src/assets/ckeditor5/');
+// UI translations, loaded at runtime per editor language (html-editor.component.ts).
+// Only the real `ckeditor5` package's own translation dictionaries: no vendored build
+// from the old taiga-html-editor package.
+const translationsSrc = path.join(__dirname, '..', 'node_modules', 'ckeditor5', 'dist', 'translations');
+const translationsOut = path.join(outdir, 'translations');
+fs.mkdirSync(translationsOut, { recursive: true });
+for (const file of fs.readdirSync(translationsSrc)) {
+  if (file.endsWith('.js') && !file.endsWith('.umd.js')) {
+    fs.copyFileSync(path.join(translationsSrc, file), path.join(translationsOut, file));
+  }
+}
+
+console.log('bundle-ckeditor5: wrote ckeditor5-bundle.js, CSS and translations to src/assets/ckeditor5/');
