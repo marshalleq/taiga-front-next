@@ -24,13 +24,33 @@ const path = require('path');
 const outdir = path.join(__dirname, '..', 'src', 'assets', 'ckeditor5');
 fs.mkdirSync(outdir, { recursive: true });
 
+const bundlePath = path.join(outdir, 'ckeditor5-bundle.js');
+
 esbuild.buildSync({
   entryPoints: [path.join(__dirname, 'ckeditor5-entry.js')],
   bundle: true,
   format: 'esm',
   target: 'es2020',
-  outfile: path.join(outdir, 'ckeditor5-bundle.js'),
+  outfile: bundlePath,
 });
+
+// Security patch: @ckeditor/ckeditor5-paste-from-office's normalizeClipboardData()
+// strips HTML comments from pasted content with a single regex pass, which CodeQL
+// flags as incomplete sanitization -- a crafted nested comment marker (e.g.
+// "<!--<!---->") can leave a stray "<!--" behind. Patches the built output, not
+// node_modules, so this reproduces on every build without hand-editing the real
+// npm package; applied here rather than upstream because this fork needed it fixed
+// now, not on CKEditor5's own release schedule.
+{
+  let bundleSrc = fs.readFileSync(bundlePath, 'utf8');
+  const vulnerable = '}).replace(/<!--[\\s\\S]*?-->/g, "");\n}';
+  const fixed = '}).replace(/<!--[\\s\\S]*?-->/g, "").replace(/<!--[\\s\\S]*?-->/g, "").replace(/<!--/g, "");\n}';
+  if (!bundleSrc.includes(vulnerable)) {
+    throw new Error('bundle-ckeditor5: normalizeClipboardData patch target not found; ckeditor5 package may have changed, review the patch');
+  }
+  bundleSrc = bundleSrc.replace(vulnerable, fixed);
+  fs.writeFileSync(bundlePath, bundleSrc);
+}
 
 for (const css of ['ckeditor5.css', 'ckeditor5-content.css']) {
   fs.copyFileSync(
