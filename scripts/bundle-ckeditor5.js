@@ -35,16 +35,43 @@ esbuild.buildSync({
 });
 
 // Security patch: @ckeditor/ckeditor5-paste-from-office's normalizeClipboardData()
-// strips HTML comments from pasted content with a single regex pass, which CodeQL
-// flags as incomplete sanitization -- a crafted nested comment marker (e.g.
-// "<!--<!---->") can leave a stray "<!--" behind. Patches the built output, not
+// strips HTML comments from pasted content with a single regex pass. A crafted
+// nested comment marker (e.g. "<!--<!---->") can leave a stray "<!--" behind,
+// and an unterminated one ("<!--" with no closing "-->" anywhere) survives
+// untouched either way -- which, inserted into a larger page's HTML, could
+// comment out everything that follows it. Replaces it with a loop that removes
+// comments until none remain, plus an unconditional removal of any leftover
+// literal "<!--", so no input can leave one behind (verified against nested,
+// overlapping and unterminated markers). Patches the built output, not
 // node_modules, so this reproduces on every build without hand-editing the real
-// npm package; applied here rather than upstream because this fork needed it fixed
-// now, not on CKEditor5's own release schedule.
+// npm package; applied here rather than upstream because this fork needed it
+// fixed now, not on CKEditor5's own release schedule.
 {
   let bundleSrc = fs.readFileSync(bundlePath, 'utf8');
-  const vulnerable = '}).replace(/<!--[\\s\\S]*?-->/g, "");\n}';
-  const fixed = '}).replace(/<!--[\\s\\S]*?-->/g, "").replace(/<!--[\\s\\S]*?-->/g, "").replace(/<!--/g, "");\n}';
+  const vulnerable =
+    'function normalizeClipboardData(data) {\n' +
+    '  return data.replace(/<span(?: class="Apple-converted-space"|)>(\\s+)<\\/span>/g, (fullMatch, spaces) => {\n' +
+    '    if (spaces.length == 1)\n' +
+    '      return " ";\n' +
+    '    return spaces;\n' +
+    '  }).replace(/<!--[\\s\\S]*?-->/g, "");\n' +
+    '}';
+  const fixed =
+    'function __stripHtmlCommentsFully(s) {\n' +
+    '  var prev;\n' +
+    '  do {\n' +
+    '    prev = s;\n' +
+    '    s = s.replace(/<!--[\\s\\S]*?-->/g, "");\n' +
+    '  } while (s !== prev);\n' +
+    '  return s.replace(/<!--/g, "");\n' +
+    '}\n' +
+    'function normalizeClipboardData(data) {\n' +
+    '  return __stripHtmlCommentsFully(data.replace(/<span(?: class="Apple-converted-space"|)>(\\s+)<\\/span>/g, (fullMatch, spaces) => {\n' +
+    '    if (spaces.length == 1)\n' +
+    '      return " ";\n' +
+    '    return spaces;\n' +
+    '  }));\n' +
+    '}';
   if (!bundleSrc.includes(vulnerable)) {
     throw new Error('bundle-ckeditor5: normalizeClipboardData patch target not found; ckeditor5 package may have changed, review the patch');
   }
